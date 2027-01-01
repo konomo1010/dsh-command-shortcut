@@ -14,6 +14,15 @@ window.__ModuleLoader__.load({
     }
 
     const STORAGE_KEY = 'dsh:command-shortcut:v1'
+    const FILL_MODE_KEY = 'dsh:command-shortcut:fill-mode:v1'
+
+    function loadFillMode() {
+      try {
+        return localStorage.getItem(FILL_MODE_KEY) === 'append' ? 'append' : 'replace'
+      } catch (error) {
+        return 'replace'
+      }
+    }
     const DEFAULT_ITEMS = [
       {
         id: 'summary',
@@ -134,7 +143,16 @@ window.__ModuleLoader__.load({
 
 .dshcs-ft{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;
   border-top:1px solid var(--dsw-alias-border-l1,rgba(128,128,128,.18))}
-.dshcs-hint{font-size:11px;color:var(--dsw-alias-label-tertiary,inherit)}
+.dshcs-hint{font-size:11px;color:var(--dsw-alias-label-tertiary,inherit);white-space:nowrap}
+.dshcs-ft-left{display:flex;align-items:center;gap:8px;min-width:0}
+.dshcs-modes{flex:none;display:inline-flex;border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.3));
+  border-radius:var(--dsw-radius-sm,6px);overflow:hidden}
+.dshcs-mode{height:24px;padding:0 8px;border:0;background:transparent;color:var(--dsw-alias-label-tertiary,inherit);
+  font:inherit;font-size:11px;line-height:24px;cursor:pointer}
+.dshcs-mode + .dshcs-mode{border-left:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.3))}
+.dshcs-mode:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.dshcs-mode.is-on{background:var(--dsw-alias-interactive-bg-hover-solid,rgba(0,0,0,.12));
+  color:var(--dsw-alias-label-primary,inherit);font-weight:600}
 
 .dshcs-form{display:flex;flex-direction:column;gap:8px;padding:10px 12px}
 .dshcs-field{box-sizing:border-box;width:100%;padding:6px 8px;border-radius:var(--dsw-radius-sm,6px);
@@ -241,8 +259,17 @@ window.__ModuleLoader__.load({
       const [list, setList] = useState(loadItems())
       const [query, setQuery] = useState('')
       const [draft, setDraft] = useState(null)
+      const [fillMode, setFillMode] = useState(loadFillMode)
       const rootRef = useRef(null)
       const searchRef = useRef(null)
+
+      function changeFillMode(mode) {
+        const next = mode === 'append' ? 'append' : 'replace'
+        setFillMode(next)
+        try {
+          localStorage.setItem(FILL_MODE_KEY, next)
+        } catch (error) {}
+      }
 
       useEffect(() => {
         const fn = (next) => setList(next)
@@ -298,8 +325,21 @@ window.__ModuleLoader__.load({
 
       function apply(item) {
         if (!actions) return false
-        if (typeof actions.setDraft === 'function') actions.setDraft(item.text)
-        else actions.insertText(item.text, actions.captureInsertion())
+        if (fillMode === 'append') {
+          // 追加：在打开面板前的光标处插入，不清空已有草稿；宿主不支持时不做覆盖
+          if (
+            typeof actions.insertText !== 'function' ||
+            typeof actions.captureInsertion !== 'function'
+          ) {
+            return false
+          }
+          const result = actions.insertText(item.text, actions.captureInsertion())
+          if (result === false) return false
+        } else if (typeof actions.setDraft === 'function') {
+          actions.setDraft(item.text)
+        } else {
+          actions.insertText(item.text, actions.captureInsertion())
+        }
         close()
         return true
       }
@@ -414,13 +454,43 @@ window.__ModuleLoader__.load({
               'div',
               { className: 'dshcs-ft' },
               h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'dshcs-btn',
-                  onClick: () => setDraft({ id: null, title: '', text: '' }),
-                },
-                '新建',
+                'div',
+                { className: 'dshcs-ft-left' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dshcs-btn',
+                    onClick: () => setDraft({ id: null, title: '', text: '' }),
+                  },
+                  '新建',
+                ),
+                h(
+                  'div',
+                  { className: 'dshcs-modes', role: 'group', 'aria-label': '填入方式' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dshcs-mode' + (fillMode === 'replace' ? ' is-on' : ''),
+                      'aria-pressed': fillMode === 'replace',
+                      title: '用指令替换输入框全部内容',
+                      onClick: () => changeFillMode('replace'),
+                    },
+                    '覆盖',
+                  ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'dshcs-mode' + (fillMode === 'append' ? ' is-on' : ''),
+                      'aria-pressed': fillMode === 'append',
+                      title: '把指令插入到当前光标位置',
+                      onClick: () => changeFillMode('append'),
+                    },
+                    '追加',
+                  ),
+                ),
               ),
               h('span', { className: 'dshcs-hint' }, '点一条即填入，不会发送'),
             ),
